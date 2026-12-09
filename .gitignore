@@ -32,3 +32,11 @@ build/
 !.agents/skills/fastapi-dual-mode-ai/**
 !.agents/skills/wcag-react-frontend/
 !.agents/skills/wcag-react-frontend/**
+
+# Agent tooling lockfile, OS & coverage leftovers
+skills-lock.json
+.DS_Store
+Thumbs.db
+*.log
+.coverage
+htmlcov/
