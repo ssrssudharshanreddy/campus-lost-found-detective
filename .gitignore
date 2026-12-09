@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+
+# Python cache & test artifacts
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Databases & local uploads
+*.db
+*.sqlite*
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Environment secrets
+.env
+.env.local
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Third-party community skills (keep only the 3 project-scoped skills)
+.agents/skills/*
+!.agents/skills/hackathon-repo-guardrails/
+!.agents/skills/hackathon-repo-guardrails/**
+!.agents/skills/fastapi-dual-mode-ai/
+!.agents/skills/fastapi-dual-mode-ai/**
+!.agents/skills/wcag-react-frontend/
+!.agents/skills/wcag-react-frontend/**

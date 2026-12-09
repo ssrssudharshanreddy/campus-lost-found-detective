@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend-pytest:
+    name: Backend Tests (pytest)
+    runs-on: ubuntu-latest
+    env:
+      GEMINI_API_KEY: ""
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: |
+          if [ -f backend/requirements.txt ]; then
+            python -m pip install --upgrade pip
+            pip install -r backend/requirements.txt
+          else
+            echo "backend/requirements.txt not present yet; skipping install."
+          fi
+
+      - name: Run pytest
+        run: |
+          if [ -d backend/tests ]; then
+            cd backend && pytest
+          else
+            echo "backend/tests not present yet; skipping pytest."
+          fi
+
+  frontend-build:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install, typecheck, and build frontend
+        run: |
+          if [ -f frontend/package.json ]; then
+            cd frontend
+            if [ -f package-lock.json ]; then
+              npm ci
+            else
+              npm install
+            fi
+            npx tsc --noEmit
+            npm run build
+          else
+            echo "frontend/package.json not present yet; skipping frontend build."
+          fi
+
+  repo-size-guardrail:
+    name: Repository Guardrails (< 2 MB & Zero Secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify tracked size < 2 MB and hygiene rules
+        run: |
+          python3 - <<'EOF'
+          import os
+          import subprocess
+          import sys
+
+          max_bytes = 2 * 1024 * 1024  # 2,097,152 bytes
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\x00")
+          tracked_files = [p.decode("utf-8") for p in tracked if p]
+
+          total_bytes = sum(os.path.getsize(p) for p in tracked_files if os.path.exists(p))
+          print(f"Tracked files: {len(tracked_files)}, total size: {total_bytes} bytes (limit: {max_bytes})")
+
+          if total_bytes >= max_bytes:
+              print(f"ERROR: Tracked repo size {total_bytes} bytes meets/exceeds 2 MB limit.", file=sys.stderr)
+              sys.exit(1)
+
+          forbidden = [
+              p for p in tracked_files
+              if os.path.basename(p) in {".env", ".env.local"}
+              or p.endswith((".db", ".sqlite", ".sqlite3"))
+          ]
+          if forbidden:
+              print(f"ERROR: Forbidden tracked files found: {forbidden}", file=sys.stderr)
+              sys.exit(1)
+          EOF

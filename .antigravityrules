@@ -1,0 +1,19 @@
+# Antigravity Repository Rules — CampusTrace AI
+
+1. **Single Branch (`main` only)**
+   - Stay strictly on `main`. Never create feature, dev, or release branches.
+   - Verify with `git branch --show-current` before committing.
+
+2. **Repository Size Budget (`< 2 MB`)**
+   - Keep total tracked git repository size strictly under `2,097,152` bytes (`< 2 MB`).
+   - Never commit binary assets, sample photos/images, videos, ML weights, datasets, `.db`/`.sqlite*` files, `node_modules/`, `.venv/`, or `venv/`.
+   - Use `lucide-react` tree-shaken SVG icons rather than image assets.
+   - Keep `backend/uploads/*` ignored while preserving `backend/uploads/.gitkeep`.
+
+3. **Zero-Secret Configuration & `.gitignore` Hygiene**
+   - Never commit `.env`, `.env.local`, or hardcoded API keys/credentials; only commit `.env.example`.
+   - Maintain `.gitignore` to exclude build artifacts, virtualenvs, databases, uploads, and third-party skills under `.agents/skills/*` (preserving only `hackathon-repo-guardrails`, `fastapi-dual-mode-ai`, and `wcag-react-frontend`).
+
+4. **Verification Gate Before Completion**
+   - Backend must run 100% locally in deterministic fallback mode when `GEMINI_API_KEY` is unset.
+   - Both backend `pytest` and frontend `tsc --noEmit` + `npm run build` must pass before completing changes.
