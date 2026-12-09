@@ -33,8 +33,10 @@ build/
 !.agents/skills/wcag-react-frontend/
 !.agents/skills/wcag-react-frontend/**
 
-# Agent tooling lockfile, OS & coverage leftovers
+# Agent tooling lockfile, OS, Vercel & coverage leftovers
 skills-lock.json
+.vercel/
+.tmp*
 .DS_Store
 Thumbs.db
 *.log

@@ -47,6 +47,17 @@ Open `http://127.0.0.1:5173` (or `http://localhost:5173`). Vite proxies `/api/*`
 3. **Inspect Detective Match:** Open **Detective Matches** to review the 35% / 35% / 30% score breakdown and detective rationale.
 4. **Verify Ownership & Recover:** Complete the 3-question **Verification Gatekeeper** challenge to receive a nearest Safe-Handoff Desk assignment and 6-digit Recovery PIN, then confirm the PIN in **Safe-Handoff Desks & PINs** to mark the case `recovered`.
 
+## Deploy to Vercel (Full-Stack Monorepo)
+
+CampusTrace AI deploys as a single Vercel project (Vite static frontend in `frontend/dist` + FastAPI serverless function via `api/index.py` and `vercel.json`):
+
+1. **Import Repository:** Connect this GitHub repo in the Vercel Dashboard (`Framework Preset: Other` — `vercel.json` handles `buildCommand`, `outputDirectory`, and `/api/*` + SPA rewrites automatically).
+2. **Environment Variables (Optional):**
+   - Leave `GEMINI_API_KEY` unset for zero-config deterministic fallback mode out of the box, or set `GEMINI_API_KEY` (and optional `GEMINI_MODEL=gemini-4-hydrogen`) in **Project Settings → Environment Variables** to enable live Gemini inference.
+3. **Serverless Storage & Payload Limits:**
+   - When `VERCEL=1` and `DATABASE_URL` is not overridden, SQLite and uploaded images automatically route to `/tmp/campustrace.db` and `/tmp/campustrace_uploads` (ephemeral across cold starts; set an external async `DATABASE_URL` for persistent storage).
+   - Photo uploads are capped at **4 MB** (`4,194,304` bytes) to stay safely under Vercel's `4.5 MB` serverless payload limit.
+
 ## Running Tests & Build Checks
 
 ```bash

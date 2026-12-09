@@ -125,8 +125,8 @@ export function ReportItemModal({
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setPhotoError('Photo exceeds the 5 MB upload limit.');
+    if (file.size > 4 * 1024 * 1024) {
+      setPhotoError('Photo exceeds the 4 MB upload limit.');
       setImageFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
@@ -607,7 +607,7 @@ export function ReportItemModal({
                 ) : null}
               </div>
               <p id={photoHintId} className="mt-1 text-xs text-slate-600">
-                Accepted formats: PNG, JPG, JPEG, WEBP (up to 5 MB). Analyzed for color and visual cues.
+                Accepted formats: PNG, JPG, JPEG, WEBP (up to 4 MB). Analyzed for color and visual cues.
               </p>
               {photoError ? (
                 <p id={photoErrorId} role="alert" className="mt-1 text-xs font-semibold text-rose-700">

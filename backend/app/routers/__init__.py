@@ -24,11 +24,17 @@ _SENSITIVE_TRACE_KEYS = frozenset(
 
 
 def resolve_upload_dir(settings: Settings) -> Path:
-    """Resolve and ensure the configured upload directory exists."""
+    """Resolve and ensure the configured upload directory exists safely on read-only FS."""
     raw = Path(settings.upload_dir)
-    target = raw if raw.is_absolute() else (BACKEND_ROOT / raw)
-    target.mkdir(parents=True, exist_ok=True)
-    return target
+    is_rooted = raw.is_absolute() or str(settings.upload_dir).startswith("/")
+    target = raw if is_rooted else (BACKEND_ROOT / raw)
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+    except OSError:
+        fallback = Path("/tmp/campustrace_uploads")
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
 
 
 def sanitize_trace_payload(value: Any) -> Any:

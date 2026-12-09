@@ -17,7 +17,8 @@ import type {
   VerificationSubmitResponse,
 } from '../types';
 
-const API_BASE = '/api';
+const rawApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+const API_BASE = rawApiBase ? rawApiBase.replace(/\/+$/, '') : '/api';
 
 export class ApiError extends Error {
   status: number;
