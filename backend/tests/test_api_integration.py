@@ -209,12 +209,24 @@ async def test_no_store_headers_and_gemini_timeout_fallback(
 ) -> None:
     """Verify Cache-Control: no-store headers and graceful fallback on Gemini timeout."""
     import asyncio
+
     from app.config import Settings
     from app.services.ai_client import DualModeAIClient
 
     health_resp = await async_client.get("/api/health")
     assert health_resp.status_code == 200
     assert "no-store" in health_resp.headers.get("cache-control", "")
+    assert health_resp.headers.get("x-content-type-options") == "nosniff"
+    assert health_resp.headers.get("x-frame-options") == "DENY"
+    assert health_resp.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    assert (
+        health_resp.headers.get("permissions-policy")
+        == "geolocation=(), microphone=(), camera=()"
+    )
+    assert (
+        health_resp.headers.get("content-security-policy")
+        == "default-src 'none'; frame-ancestors 'none'"
+    )
 
     items_resp = await async_client.get("/api/items")
     assert items_resp.status_code == 200
@@ -254,3 +266,48 @@ async def test_no_store_headers_and_gemini_timeout_fallback(
     assert profile.normalized_campus_zone == "science_library"
     assert profile.pii_redacted is True
     assert "user@campus.edu" not in profile.redacted_description
+
+
+async def test_upload_limits_and_error_edge_cases(async_client: AsyncClient) -> None:
+    """Verify 4 MB upload cap, invalid extension rejection, and 404/422 edge cases."""
+    oversized_bytes = b"x" * (4 * 1024 * 1024 + 1)
+    oversized_resp = await async_client.post(
+        "/api/items",
+        data={
+            "item_type": "lost",
+            "title": "Too Big Photo",
+            "description": "Testing 4 MB payload guard on upload.",
+        },
+        files={"image": ("huge.png", oversized_bytes, "image/png")},
+    )
+    assert oversized_resp.status_code == 400
+    assert "max upload size" in oversized_resp.json()["detail"].lower()
+
+    bad_ext_resp = await async_client.post(
+        "/api/items",
+        data={
+            "item_type": "lost",
+            "title": "Bad Extension",
+            "description": "Testing disallowed svg extension rejection.",
+        },
+        files={"image": ("evil.svg", b"<svg></svg>", "image/svg+xml")},
+    )
+    assert bad_ext_resp.status_code == 400
+    assert "unsupported image extension" in bad_ext_resp.json()["detail"].lower()
+
+    # 422 on missing required description
+    missing_desc = await async_client.post(
+        "/api/items",
+        data={"item_type": "lost", "title": "No description", "description": "ab"},
+    )
+    assert missing_desc.status_code == 422
+
+    # 404 on unknown item & recovery IDs
+    missing_item = await async_client.get("/api/items/nonexistent-item-id")
+    assert missing_item.status_code == 404
+
+    missing_recovery = await async_client.post(
+        "/api/recoveries/nonexistent-recovery-id/complete",
+        json={"pickup_pin": "123456"},
+    )
+    assert missing_recovery.status_code == 404

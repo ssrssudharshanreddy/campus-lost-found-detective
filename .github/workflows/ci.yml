@@ -10,7 +10,7 @@ on:
 
 jobs:
   backend-pytest:
-    name: Backend Tests (pytest)
+    name: Backend Lint & Tests (Ruff + pytest)
     runs-on: ubuntu-latest
     env:
       GEMINI_API_KEY: ""
@@ -18,30 +18,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install backend dependencies
+      - name: Install backend dependencies & Ruff
         run: |
-          if [ -f backend/requirements.txt ]; then
-            python -m pip install --upgrade pip
-            pip install -r backend/requirements.txt
-          else
-            echo "backend/requirements.txt not present yet; skipping install."
-          fi
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt ruff
 
-      - name: Run pytest
-        run: |
-          if [ -d backend/tests ]; then
-            cd backend && pytest
-          else
-            echo "backend/tests not present yet; skipping pytest."
-          fi
+      - name: Run Ruff lint & complexity check
+        run: ruff check backend/app backend/tests api
+
+      - name: Run pytest (zero-warnings check)
+        run: cd backend && pytest -v
 
   frontend-build:
-    name: Frontend Typecheck & Build
+    name: Frontend Lint, Typecheck, Vitest & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -52,20 +46,18 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install, typecheck, and build frontend
+      - name: Install, lint, typecheck, test, and build frontend
         run: |
-          if [ -f frontend/package.json ]; then
-            cd frontend
-            if [ -f package-lock.json ]; then
-              npm ci
-            else
-              npm install
-            fi
-            npx tsc --noEmit
-            npm run build
+          cd frontend
+          if [ -f package-lock.json ]; then
+            npm ci
           else
-            echo "frontend/package.json not present yet; skipping frontend build."
+            npm install
           fi
+          npm run lint
+          npx tsc --noEmit
+          npm run test
+          npm run build
 
   repo-size-guardrail:
     name: Repository Guardrails (< 2 MB & Zero Secrets)

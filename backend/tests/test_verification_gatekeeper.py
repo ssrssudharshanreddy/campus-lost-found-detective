@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +22,7 @@ async def _create_candidate_match(
     ai_client: DualModeAIClient,
 ) -> Match:
     profiler = VisionProfilerAgent(ai_client)
-    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 
     lost_item, _ = await profiler.profile_and_create_item(
         db_session,

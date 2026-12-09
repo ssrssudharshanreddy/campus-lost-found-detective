@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import re
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,8 +28,8 @@ _COLOR_EQUIVALENCE_GROUPS: tuple[frozenset[str], ...] = (
 
 def _to_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _colors_similar(color_a: str, color_b: str) -> bool:
@@ -87,10 +87,7 @@ def _compute_spatial_temporal_score(lost_item: Item, found_item: Item) -> tuple[
     return score, signals
 
 
-def _compute_visual_score(lost_item: Item, found_item: Item) -> tuple[float, list[str]]:
-    """Score category, brand, primary/secondary color, and Pillow dominant color metadata."""
-    signals: list[str] = []
-
+def _score_category_and_brand(lost_item: Item, found_item: Item) -> float:
     lost_cat = (lost_item.category or "").strip().lower()
     found_cat = (found_item.category or "").strip().lower()
     if lost_cat and found_cat and lost_cat == found_cat:
@@ -114,31 +111,39 @@ def _compute_visual_score(lost_item: Item, found_item: Item) -> tuple[float, lis
     else:
         brand_pts = 8.0
 
-    lost_primary = (lost_item.primary_color or "").strip().lower()
-    found_primary = (found_item.primary_color or "").strip().lower()
-    primary_matched = False
-    if lost_primary in ("", "unknown") or found_primary in ("", "unknown"):
-        color_pts = 10.0
-    elif lost_primary == found_primary:
-        color_pts = 25.0
-        primary_matched = True
-    elif _colors_similar(lost_primary, found_primary):
-        color_pts = 18.0
-        primary_matched = True
-        signals.append(f"Similar color palette: {lost_primary} / {found_primary}")
-    else:
-        color_pts = 0.0
+    return cat_pts + brand_pts
 
-    lost_secondary = (lost_item.secondary_color or "").strip().lower()
-    found_secondary = (found_item.secondary_color or "").strip().lower()
+
+def _score_primary_color(
+    lost_primary: str,
+    found_primary: str,
+    signals: list[str],
+) -> tuple[float, bool]:
+    if lost_primary in ("", "unknown") or found_primary in ("", "unknown"):
+        return 10.0, False
+    if lost_primary == found_primary:
+        return 25.0, True
+    if _colors_similar(lost_primary, found_primary):
+        signals.append(f"Similar color palette: {lost_primary} / {found_primary}")
+        return 18.0, True
+    return 0.0, False
+
+
+def _score_photo_and_secondary(
+    lost_item: Item,
+    found_item: Item,
+    lost_primary: str,
+    found_primary: str,
+    primary_matched: bool,
+    signals: list[str],
+) -> float:
     lost_dom = str((lost_item.image_metadata or {}).get("dominant_color") or "").strip().lower()
     found_dom = str((found_item.image_metadata or {}).get("dominant_color") or "").strip().lower()
-
     meta_pts = 0.0
-    if lost_dom and found_dom:
-        if _colors_similar(lost_dom, found_dom):
-            meta_pts += 10.0
-            signals.append(f"Photo dominant color consistency ({found_dom})")
+
+    if lost_dom and found_dom and _colors_similar(lost_dom, found_dom):
+        meta_pts += 10.0
+        signals.append(f"Photo dominant color consistency ({found_dom})")
     elif lost_dom and found_primary and _colors_similar(lost_dom, found_primary):
         meta_pts += 10.0
         signals.append(f"Photo dominant color matches {found_primary}")
@@ -148,20 +153,32 @@ def _compute_visual_score(lost_item: Item, found_item: Item) -> tuple[float, lis
     elif primary_matched:
         meta_pts += 7.0
 
-    if lost_secondary and found_secondary:
-        if _colors_similar(lost_secondary, found_secondary):
-            meta_pts += 5.0
-            signals.append(f"Secondary color match: {found_secondary}")
-    elif (
-        (lost_secondary and _colors_similar(lost_secondary, found_primary))
-        or (found_secondary and _colors_similar(found_secondary, lost_primary))
+    lost_secondary = (lost_item.secondary_color or "").strip().lower()
+    found_secondary = (found_item.secondary_color or "").strip().lower()
+    if lost_secondary and found_secondary and _colors_similar(lost_secondary, found_secondary):
+        meta_pts += 5.0
+        signals.append(f"Secondary color match: {found_secondary}")
+    elif (lost_secondary and _colors_similar(lost_secondary, found_primary)) or (
+        found_secondary and _colors_similar(found_secondary, lost_primary)
     ):
         meta_pts += 4.0
     elif primary_matched:
         meta_pts += 3.0
 
-    meta_pts = min(15.0, meta_pts)
-    total = round(min(100.0, cat_pts + brand_pts + color_pts + meta_pts), 2)
+    return min(15.0, meta_pts)
+
+
+def _compute_visual_score(lost_item: Item, found_item: Item) -> tuple[float, list[str]]:
+    """Score category, brand, primary/secondary color, and Pillow dominant color metadata."""
+    signals: list[str] = []
+    base_pts = _score_category_and_brand(lost_item, found_item)
+    lost_primary = (lost_item.primary_color or "").strip().lower()
+    found_primary = (found_item.primary_color or "").strip().lower()
+    color_pts, primary_matched = _score_primary_color(lost_primary, found_primary, signals)
+    meta_pts = _score_photo_and_secondary(
+        lost_item, found_item, lost_primary, found_primary, primary_matched, signals
+    )
+    total = round(min(100.0, base_pts + color_pts + meta_pts), 2)
     return total, signals
 
 
@@ -170,8 +187,8 @@ class DetectiveMatcherAgent:
 
     def __init__(
         self,
-        ai_client: Optional[DualModeAIClient] = None,
-        threshold: Optional[float] = None,
+        ai_client: DualModeAIClient | None = None,
+        threshold: float | None = None,
     ) -> None:
         self.ai_client = ai_client or DualModeAIClient()
         self.threshold = (

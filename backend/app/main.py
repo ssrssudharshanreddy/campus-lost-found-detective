@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +18,43 @@ from app.routers.health import router as health_router
 from app.routers.items import router as items_router
 from app.routers.matches import router as matches_router
 from app.routers.recoveries import router as recoveries_router
+
+_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+    (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
+    (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
+)
+
+
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware appending OWASP security headers without buffering request bodies."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Coroutine[Any, Any, dict[str, Any]]],
+        send: Callable[[dict[str, Any]], Coroutine[Any, Any, None]],
+    ) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_security_headers(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                headers = list(message.get("headers") or [])
+                existing_keys = {k.lower() for k, _ in headers}
+                for key, val in _SECURITY_HEADERS:
+                    if key not in existing_keys:
+                        headers.append((key, val))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_security_headers)
 
 
 def set_no_store_headers(response: Response) -> None:
@@ -37,7 +76,10 @@ def create_app() -> FastAPI:
     application = FastAPI(
         title="CampusTrace AI — The Lost & Found Detective",
         version="1.0.0",
-        description="Autonomous multi-agent campus lost & found triage, matching, verification, and safe handoff API.",
+        description=(
+            "Autonomous multi-agent campus lost & found triage, matching, "
+            "verification, and safe handoff API."
+        ),
         lifespan=lifespan,
         dependencies=[Depends(set_no_store_headers)],
     )
@@ -50,6 +92,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    application.add_middleware(SecurityHeadersMiddleware)
 
     application.include_router(health_router, prefix="/api")
     application.include_router(items_router, prefix="/api")

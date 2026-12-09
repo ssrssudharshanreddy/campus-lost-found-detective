@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/health", response_model=HealthResponse)
-async def get_health(db: AsyncSession = Depends(get_db)) -> HealthResponse:
+async def get_health(db: Annotated[AsyncSession, Depends(get_db)]) -> HealthResponse:
     """Return service health, active AI execution mode, and database connectivity."""
     t0 = time.perf_counter()
     settings = get_settings()
@@ -59,8 +59,8 @@ async def get_campus_zones() -> dict[str, Any]:
 
 @router.post("/demo/seed")
 async def trigger_demo_seed(
-    force: bool = Query(default=False),
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
+    force: Annotated[bool, Query()] = False,
 ) -> dict[str, Any]:
     """Populate realistic Campus Life demo items and matches (idempotent unless force=true)."""
     return await seed_demo_data(db, force=force)

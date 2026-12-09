@@ -4,7 +4,6 @@ import math
 import re
 from typing import Any
 
-
 CAMPUS_ZONES: list[dict[str, Any]] = [
     {
         "id": "main_library",

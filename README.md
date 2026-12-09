@@ -58,15 +58,24 @@ CampusTrace AI deploys as a single Vercel project (Vite static frontend in `fron
    - When `VERCEL=1` and `DATABASE_URL` is not overridden, SQLite and uploaded images automatically route to `/tmp/campustrace.db` and `/tmp/campustrace_uploads` (ephemeral across cold starts; set an external async `DATABASE_URL` for persistent storage).
    - Photo uploads are capped at **4 MB** (`4,194,304` bytes) to stay safely under Vercel's `4.5 MB` serverless payload limit.
 
+## Engineering Quality & Verification Summary
+
+- **Backend Quality & Tests (`25 passed, 0 warnings`):** Modular `backend/app/services/` (`pii_redactor.py`, `deterministic_engine.py`, `gemini_client.py`, `ai_client.py` facade), `NullPool` SQLite lifecycle, `pytest` with `asyncio_default_fixture_loop_scope = function`, and **Ruff** (`C901` max-complexity `12`) passing with `0` errors.
+- **Frontend Quality & Tests (`8 passed` across `5` Vitest files):** Modular hooks/components (`App.tsx` at `234` lines), **ESLint 9** (`typescript-eslint`, `react-hooks`, `jsx-a11y`) passing with `0` errors/warnings, `npx tsc --noEmit` (`0` errors), `vite build` (`0` errors), and `npm audit --omit=dev` (`0` vulnerabilities).
+- **Security Hardening:** Pure ASGI `SecurityHeadersMiddleware` + Vercel `vercel.json` headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, scoped API vs SPA `Content-Security-Policy`, `Cache-Control: no-store, max-age=0`), `4 MB` upload cap, and `<untrusted_user_input>` prompt-injection delimiters.
+- **WCAG 2.1 AA Accessibility:** Skip-to-content link (`#main-content`), visible `<h1>` hierarchy, `role="tablist"`/`role="tab"` keyboard navigation, modal `Tab`/`Shift+Tab` focus trap and focus restoration, `aria-invalid`/`aria-describedby` `role="alert"` errors, `aria-live="polite"` announcements, and `@media (prefers-reduced-motion: reduce)`.
+
 ## Running Tests & Build Checks
 
 ```bash
-# Backend unit & integration tests (zero-config mode, GEMINI_API_KEY unset)
-cd backend
-pytest -v
+# Backend lint + unit & integration tests (zero-config mode, GEMINI_API_KEY unset)
+ruff check backend/app backend/tests api
+cd backend && pytest -v
 
-# Frontend TypeScript check & production build
+# Frontend lint, typecheck, Vitest suite & production build
 cd frontend
+npm run lint
 npx tsc --noEmit
+npm run test
 npm run build
 ```

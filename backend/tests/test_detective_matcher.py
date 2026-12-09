@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import io
+from datetime import UTC, datetime, timedelta
 
-from PIL import Image
 import pytest
+from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +31,7 @@ async def test_weighted_scoring_and_match_persistence(
     ai_client = DualModeAIClient(test_settings)
     profiler = VisionProfilerAgent(ai_client)
     matcher = DetectiveMatcherAgent(ai_client, threshold=70.0)
-    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
     gray_png = _solid_png((128, 128, 132))
 
     lost_item, _ = await profiler.profile_and_create_item(
@@ -106,7 +106,7 @@ async def test_rejects_unrelated_below_threshold_items(
     ai_client = DualModeAIClient(test_settings)
     profiler = VisionProfilerAgent(ai_client)
     matcher = DetectiveMatcherAgent(ai_client, threshold=70.0)
-    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
 
     lost_item, _ = await profiler.profile_and_create_item(
         db_session,

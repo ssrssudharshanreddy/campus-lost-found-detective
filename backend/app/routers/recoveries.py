@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -21,12 +21,12 @@ router = APIRouter(prefix="/recoveries", tags=["recoveries"])
 class RecoveryDetailResponse(RecoveryResponse):
     """Recovery record enriched with public match and lost/found item summaries."""
 
-    match: Optional[MatchResponse] = None
+    match: MatchResponse | None = None
 
 
 @router.get("", response_model=list[RecoveryDetailResponse])
 async def list_recoveries(
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> list[RecoveryDetailResponse]:
     """List Safe-Handoff Desk recoveries with public match and item summaries."""
     stmt = (
@@ -51,7 +51,7 @@ async def list_recoveries(
 async def complete_recovery_handoff(
     recovery_id: str,
     body: RecoveryCompleteRequest,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
     """Verify the 6-digit pickup PIN and mark recovery, match, and items as recovered."""
     stmt = (

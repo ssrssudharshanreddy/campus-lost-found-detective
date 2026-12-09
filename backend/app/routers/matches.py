@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -33,14 +33,14 @@ router = APIRouter(prefix="/matches", tags=["matches"])
 class MatchDetailResponse(MatchResponse):
     """Match response enriched with latest public verification and recovery summaries."""
 
-    verification: Optional[VerificationResponse] = None
-    recovery: Optional[RecoveryResponse] = None
+    verification: VerificationResponse | None = None
+    recovery: RecoveryResponse | None = None
 
 
 class VerifyStartBody(BaseModel):
     """Accept claimant details with optional redundant match_id."""
 
-    match_id: Optional[str] = None
+    match_id: str | None = None
     claimant_name: str = Field(..., min_length=1, max_length=120)
     claimant_email: str = Field(..., min_length=3, max_length=200)
 
@@ -87,9 +87,9 @@ def _align_submitted_answers(
 
 @router.get("", response_model=list[MatchDetailResponse])
 async def list_matches(
-    min_score: Optional[float] = Query(default=None),
-    match_status: Optional[str] = Query(default=None, alias="status"),
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
+    min_score: Annotated[float | None, Query()] = None,
+    match_status: Annotated[str | None, Query(alias="status")] = None,
 ) -> list[MatchDetailResponse]:
     """List persisted lost/found matches with public item, verification, and recovery details."""
     stmt = select(Match).options(
@@ -148,7 +148,7 @@ async def list_matches(
 async def start_verification(
     match_id: str,
     body: VerifyStartBody,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> VerificationStartResponse:
     """Start an ownership challenge session and return 3 non-leaking questions."""
     if body.match_id and body.match_id != match_id:
@@ -195,7 +195,7 @@ async def start_verification(
 async def submit_verification_answers(
     match_id: str,
     body: VerificationSubmitRequest,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> VerificationSubmitResponse:
     """Grade ownership answers and auto-issue Safe-Handoff Desk recovery on pass."""
     match = await db.scalar(select(Match).where(Match.id == match_id))
@@ -222,7 +222,7 @@ async def submit_verification_answers(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    recovery: Optional[Recovery] = None
+    recovery: Recovery | None = None
     if verification.passed:
         recovery = await db.scalar(
             select(Recovery)

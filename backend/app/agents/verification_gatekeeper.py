@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Optional, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,7 +106,7 @@ class VerificationGatekeeperAgent:
 
     MAX_ATTEMPTS: int = 3
 
-    def __init__(self, ai_client: Optional[DualModeAIClient] = None) -> None:
+    def __init__(self, ai_client: DualModeAIClient | None = None) -> None:
         self.ai_client = ai_client or DualModeAIClient()
 
     async def start_verification(

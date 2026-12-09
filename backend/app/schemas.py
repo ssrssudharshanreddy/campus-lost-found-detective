@@ -1,10 +1,9 @@
 """Pydantic v2 API and structured AI output schemas for CampusTrace AI."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-
 
 # ---------------------------------------------------------------------------
 # Structured AI Output Schemas (used by DualModeAIClient & google-genai)
@@ -84,7 +83,7 @@ class ItemCreate(BaseModel):
     secondary_color: str = ""
     campus_zone: str = ""
     location_detail: str = ""
-    event_time: Optional[datetime] = None
+    event_time: datetime | None = None
     reporter_name: str = "Anonymous"
     reporter_contact: str = ""
     hidden_details: list[str] = Field(default_factory=list)
@@ -109,7 +108,7 @@ class ItemResponse(BaseModel):
     event_time: datetime
     reporter_name: str
     reporter_contact_masked: str = ""
-    image_filename: Optional[str] = None
+    image_filename: str | None = None
     image_metadata: dict[str, Any] = Field(default_factory=dict)
     pii_redacted: bool
     redaction_notes: list[str] = Field(default_factory=list)
@@ -133,8 +132,8 @@ class MatchResponse(BaseModel):
     matching_signals: list[str] = Field(default_factory=list)
     status: str
     created_at: datetime
-    lost_item: Optional[ItemResponse] = None
-    found_item: Optional[ItemResponse] = None
+    lost_item: ItemResponse | None = None
+    found_item: ItemResponse | None = None
 
 
 class VerificationQuestionPublic(BaseModel):
@@ -197,7 +196,7 @@ class RecoveryResponse(BaseModel):
     pickup_pin: str
     status: str
     issued_at: datetime
-    completed_at: Optional[datetime] = None
+    completed_at: datetime | None = None
 
 
 class VerificationSubmitResponse(BaseModel):
@@ -210,8 +209,8 @@ class VerificationSubmitResponse(BaseModel):
     evaluation_scores: list[QuestionEvaluationItem] = Field(default_factory=list)
     feedback: str
     attempts: int
-    recovery_id: Optional[str] = None
-    recovery: Optional[RecoveryResponse] = None
+    recovery_id: str | None = None
+    recovery: RecoveryResponse | None = None
 
 
 class VerificationResponse(BaseModel):
@@ -243,8 +242,8 @@ class AgentTraceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="ignore")
 
     id: str
-    item_id: Optional[str] = None
-    match_id: Optional[str] = None
+    item_id: str | None = None
+    match_id: str | None = None
     agent_name: str
     execution_mode: str
     summary: str
@@ -285,4 +284,4 @@ class SafeHandoffDeskResponse(BaseModel):
     x: float
     y: float
     hours: str
-    walk_minutes: Optional[int] = None
+    walk_minutes: int | None = None

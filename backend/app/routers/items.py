@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 import logging
-from pathlib import Path
 import time
-from typing import Any, Literal, Optional
 import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy import or_, select
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 ALLOWED_IMAGE_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "webp"})
 
 
-def _parse_event_time(raw_value: Optional[str]) -> datetime:
+def _parse_event_time(raw_value: str | None) -> datetime:
     if not raw_value or not raw_value.strip():
         return utcnow()
     normalized = raw_value.strip()
@@ -44,11 +44,11 @@ def _parse_event_time(raw_value: Optional[str]) -> datetime:
             detail="Invalid event_time; expected ISO-8601 datetime string.",
         ) from exc
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed
 
 
-def _parse_hidden_details(raw_value: Optional[str]) -> Optional[list[str]]:
+def _parse_hidden_details(raw_value: str | None) -> list[str] | None:
     if not raw_value or not raw_value.strip():
         return None
     cleaned = raw_value.strip()
@@ -103,18 +103,18 @@ async def _load_matches_with_items(
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_item(
-    item_type: Literal["lost", "found"] = Form(...),
-    title: str = Form(default=""),
-    description: str = Form(..., min_length=3),
-    location_detail: str = Form(default=""),
-    campus_zone: str = Form(default=""),
-    event_time: Optional[str] = Form(default=None),
-    reporter_name: str = Form(default="Anonymous"),
-    reporter_contact: str = Form(default=""),
-    category_hint: Optional[str] = Form(default=None),
-    hidden_details: Optional[str] = Form(default=None),
-    image: Optional[UploadFile] = File(default=None),
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
+    item_type: Annotated[Literal["lost", "found"], Form()],
+    description: Annotated[str, Form(min_length=3)],
+    title: Annotated[str, Form()] = "",
+    location_detail: Annotated[str, Form()] = "",
+    campus_zone: Annotated[str, Form()] = "",
+    event_time: Annotated[str | None, Form()] = None,
+    reporter_name: Annotated[str, Form()] = "Anonymous",
+    reporter_contact: Annotated[str, Form()] = "",
+    category_hint: Annotated[str | None, Form()] = None,
+    hidden_details: Annotated[str | None, Form()] = None,
+    image: Annotated[UploadFile | None, File()] = None,
 ) -> dict[str, Any]:
     """Ingest a lost/found report via VisionProfilerAgent and run DetectiveMatcherAgent."""
     settings = get_settings()
@@ -124,8 +124,8 @@ async def create_item(
     parsed_hidden = _parse_hidden_details(hidden_details)
     effective_location = _combine_location_detail(campus_zone, location_detail)
 
-    saved_filename: Optional[str] = None
-    image_bytes: Optional[bytes] = None
+    saved_filename: str | None = None
+    image_bytes: bytes | None = None
     if image is not None and image.filename:
         ext = Path(image.filename).suffix.lower().lstrip(".")
         if ext not in ALLOWED_IMAGE_EXTENSIONS:
@@ -196,12 +196,12 @@ async def create_item(
 
 @router.get("", response_model=list[ItemResponse])
 async def list_items(
-    item_type: Optional[str] = Query(default=None),
-    campus_zone: Optional[str] = Query(default=None),
-    category: Optional[str] = Query(default=None),
-    item_status: Optional[str] = Query(default=None, alias="status"),
-    q: Optional[str] = Query(default=None),
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
+    item_type: Annotated[str | None, Query()] = None,
+    campus_zone: Annotated[str | None, Query()] = None,
+    category: Annotated[str | None, Query()] = None,
+    item_status: Annotated[str | None, Query(alias="status")] = None,
+    q: Annotated[str | None, Query()] = None,
 ) -> list[ItemResponse]:
     """List public-safe lost/found items with optional filters."""
     stmt = select(Item)
@@ -234,7 +234,7 @@ async def list_items(
 @router.get("/{item_id}")
 async def get_item_detail(
     item_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
     """Fetch public-safe item details, associated matches, and sanitized agent traces."""
     item = await db.scalar(select(Item).where(Item.id == item_id))
@@ -268,7 +268,7 @@ async def get_item_detail(
 @router.post("/{item_id}/match")
 async def rerun_item_matching(
     item_id: str,
-    db: AsyncSession = Depends(get_db),
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:
     """Re-run DetectiveMatcherAgent for an existing item and return updated matches."""
     item = await db.scalar(select(Item).where(Item.id == item_id))

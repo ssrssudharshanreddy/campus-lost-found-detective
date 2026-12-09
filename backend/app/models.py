@@ -1,10 +1,10 @@
 """SQLAlchemy 2.0 ORM models for CampusTrace AI."""
 
-from datetime import datetime, timezone
-from typing import Any, Optional
 import uuid
+from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -12,7 +12,7 @@ from app.database import Base
 
 def utcnow() -> datetime:
     """Return current UTC timestamp."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def new_uuid() -> str:
@@ -41,7 +41,7 @@ class Item(Base):
     event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     reporter_name: Mapped[str] = mapped_column(String(120), nullable=False, default="Anonymous")
     reporter_contact_masked: Mapped[str] = mapped_column(String(120), nullable=False, default="")
-    image_filename: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    image_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     image_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     pii_redacted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     redaction_notes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
@@ -107,7 +107,7 @@ class Recovery(Base):
     pickup_pin: Mapped[str] = mapped_column(String(12), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending_handoff", index=True)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     match: Mapped[Match] = relationship("Match", foreign_keys=[match_id], lazy="selectin")
     verification: Mapped[Verification] = relationship("Verification", foreign_keys=[verification_id], lazy="selectin")
@@ -119,8 +119,8 @@ class AgentTrace(Base):
     __tablename__ = "agent_traces"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
-    item_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("items.id"), nullable=True, index=True)
-    match_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("matches.id"), nullable=True, index=True)
+    item_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("items.id"), nullable=True, index=True)
+    match_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("matches.id"), nullable=True, index=True)
     agent_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     execution_mode: Mapped[str] = mapped_column(String(32), nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)

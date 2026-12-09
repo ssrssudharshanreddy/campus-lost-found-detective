@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,7 +29,7 @@ def _dedupe_preserve_order(values: list[str]) -> list[str]:
 class VisionProfilerAgent:
     """Profiles lost/found campus item reports, inspects images, and enforces PII redaction."""
 
-    def __init__(self, ai_client: Optional[DualModeAIClient] = None) -> None:
+    def __init__(self, ai_client: DualModeAIClient | None = None) -> None:
         self.ai_client = ai_client or DualModeAIClient()
 
     async def profile_and_create_item(
@@ -44,10 +43,10 @@ class VisionProfilerAgent:
         event_time: datetime,
         reporter_name: str,
         reporter_contact: str,
-        image_filename: Optional[str] = None,
-        image_bytes: Optional[bytes] = None,
-        category_hint: Optional[str] = None,
-        hidden_details_input: Optional[list[str]] = None,
+        image_filename: str | None = None,
+        image_bytes: bytes | None = None,
+        category_hint: str | None = None,
+        hidden_details_input: list[str] | None = None,
     ) -> tuple[Item, AgentTrace]:
         """Analyze an item submission, persist the redacted Item, and record an AgentTrace."""
         normalized_type = (item_type or "").strip().lower()
@@ -57,7 +56,7 @@ class VisionProfilerAgent:
         clean_location = (location_detail or "").strip()
         normalized_event_time = event_time or utcnow()
         if normalized_event_time.tzinfo is None:
-            normalized_event_time = normalized_event_time.replace(tzinfo=timezone.utc)
+            normalized_event_time = normalized_event_time.replace(tzinfo=UTC)
 
         image_metadata = self.ai_client.inspect_image(image_bytes) if image_bytes else {}
         masked_contact = self.ai_client.mask_contact(reporter_contact)
