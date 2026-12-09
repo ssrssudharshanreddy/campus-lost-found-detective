@@ -1,13 +1,12 @@
-[tool.ruff]
 target-version = "py312"
 line-length = 105
 
-[tool.ruff.lint]
+[lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "C901", "FAST"]
 ignore = ["E501"]
 
-[tool.ruff.lint.isort]
+[lint.isort]
 known-first-party = ["app"]
 
-[tool.ruff.lint.mccabe]
+[lint.mccabe]
 max-complexity = 12
