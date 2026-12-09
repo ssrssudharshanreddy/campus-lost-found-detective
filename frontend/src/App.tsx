@@ -100,6 +100,9 @@ export default function App() {
   const [traceLoading, setTraceLoading] = useState(false);
   const [traceError, setTraceError] = useState('');
 
+  const sessionItemsRef = useRef<ItemResponse[]>([]);
+  const sessionMatchesRef = useRef<MatchDetailResponse[]>([]);
+
   // Global aria-live announcement & visual status notice
   const [announcement, setAnnouncement] = useState('');
 
@@ -122,11 +125,25 @@ export default function App() {
           listMatches(),
           listRecoveries(),
         ]);
+
+      // Preserve items/matches submitted in this browser session if serverless /tmp cold-starts on another container.
+      const seenItemIds = new Set(itemsData.map((entry) => entry.id));
+      const mergedItems = [
+        ...sessionItemsRef.current.filter((entry) => !seenItemIds.has(entry.id)),
+        ...itemsData,
+      ];
+
+      const seenMatchIds = new Set(matchesData.map((entry) => entry.id));
+      const mergedMatches = [
+        ...sessionMatchesRef.current.filter((entry) => !seenMatchIds.has(entry.id)),
+        ...matchesData,
+      ];
+
       setHealth(healthData);
       setZones(campusData.zones);
       setDesks(campusData.desks);
-      setItems(itemsData);
-      setMatches(matchesData);
+      setItems(mergedItems);
+      setMatches(mergedMatches);
       setRecoveries(recoveriesData);
     } catch (err) {
       const message =
@@ -257,8 +274,68 @@ export default function App() {
     }
   };
 
-  const handleItemCreated = async (result: ItemCreateResponse) => {
-    await fetchAllData(false);
+  const handleItemCreated = (result: ItemCreateResponse) => {
+    const detailMatches: MatchDetailResponse[] = result.matches.map((match) => ({
+      ...match,
+      verification: null,
+      recovery: null,
+    }));
+
+    sessionItemsRef.current = [
+      result.item,
+      ...sessionItemsRef.current.filter((entry) => entry.id !== result.item.id),
+    ];
+    if (detailMatches.length > 0) {
+      const newMatchIds = new Set(detailMatches.map((m) => m.id));
+      sessionMatchesRef.current = [
+        ...detailMatches,
+        ...sessionMatchesRef.current.filter((entry) => !newMatchIds.has(entry.id)),
+      ];
+    }
+
+    // Update UI state immediately without waiting for a second network round-trip.
+    setItems((prev) => [
+      result.item,
+      ...prev.filter((entry) => entry.id !== result.item.id),
+    ]);
+    if (detailMatches.length > 0) {
+      const newMatchIds = new Set(detailMatches.map((m) => m.id));
+      setMatches((prev) => [
+        ...detailMatches,
+        ...prev.filter((entry) => !newMatchIds.has(entry.id)),
+      ]);
+    }
+
+    // Clear any active filters that would hide the newly reported item on the Case Board.
+    const hiddenByFilter =
+      (typeFilter && result.item.item_type !== typeFilter) ||
+      (zoneFilter && result.item.campus_zone !== zoneFilter) ||
+      (categoryFilter && result.item.category !== categoryFilter) ||
+      (statusFilter && result.item.status !== statusFilter) ||
+      Boolean(
+        searchQuery.trim() &&
+          ![
+            result.item.title,
+            result.item.description,
+            result.item.brand,
+            result.item.primary_color,
+            result.item.location_detail,
+            result.item.category,
+            ...result.item.distinguishing_features,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(searchQuery.trim().toLowerCase())
+      );
+    if (hiddenByFilter) {
+      setTypeFilter('');
+      setZoneFilter('');
+      setCategoryFilter('');
+      setStatusFilter('');
+      setSearchQuery('');
+    }
+    setActiveTab('cases');
+
     const piiSuffix = result.item.pii_redacted ? ' Sensitive PII was automatically redacted.' : '';
     const matchSuffix =
       result.matches.length > 0
@@ -267,6 +344,8 @@ export default function App() {
     announce(
       `VisionProfilerAgent profiled ${result.item.title} in ${formatCampusZone(result.item.campus_zone)}.${piiSuffix}${matchSuffix}`
     );
+
+    void fetchAllData(false);
   };
 
   const handleVerificationResult = async (result: VerificationSubmitResponse) => {
@@ -798,7 +877,7 @@ export default function App() {
         isOpen={isReportOpen}
         onClose={() => setIsReportOpen(false)}
         zones={zones}
-        onCreated={(result) => void handleItemCreated(result)}
+        onCreated={(result) => handleItemCreated(result)}
         onInspectMatches={() => {
           setActiveTab('matches');
         }}

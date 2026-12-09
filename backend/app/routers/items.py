@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
+import time
 from typing import Any, Literal, Optional
 import uuid
 
@@ -23,6 +25,7 @@ from app.schemas import ItemResponse, MatchResponse
 from app.services.ai_client import DualModeAIClient
 
 router = APIRouter(prefix="/items", tags=["items"])
+logger = logging.getLogger(__name__)
 
 ALLOWED_IMAGE_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "webp"})
 
@@ -145,9 +148,11 @@ async def create_item(
         saved_filename = f"{uuid.uuid4()}.{ext}"
         (upload_dir / saved_filename).write_bytes(image_bytes)
 
+    t_start = time.perf_counter()
     profiler = VisionProfilerAgent(ai_client)
     matcher = DetectiveMatcherAgent(ai_client)
 
+    t_vision = time.perf_counter()
     item, vision_trace = await profiler.profile_and_create_item(
         db,
         item_type=item_type,
@@ -162,17 +167,30 @@ async def create_item(
         category_hint=category_hint.strip() if category_hint and category_hint.strip() else None,
         hidden_details_input=parsed_hidden,
     )
+    vision_ms = round((time.perf_counter() - t_vision) * 1000.0, 2)
 
+    t_match = time.perf_counter()
     matches, match_trace = await matcher.find_matches_for_item(db, item)
-    await db.commit()
+    match_ms = round((time.perf_counter() - t_match) * 1000.0, 2)
 
+    await db.commit()
+    await db.refresh(item)
     refreshed_item = await db.scalar(select(Item).where(Item.id == item.id))
     loaded_matches = await _load_matches_with_items(db, [m.id for m in matches])
+    total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+    logger.info(
+        "POST /api/items completed in %sms (vision=%sms, match=%sms, matches=%s)",
+        total_ms,
+        vision_ms,
+        match_ms,
+        len(loaded_matches),
+    )
 
     return {
         "item": ItemResponse.model_validate(refreshed_item or item),
         "matches": [MatchResponse.model_validate(m) for m in loaded_matches],
         "traces": [to_trace_response(vision_trace), to_trace_response(match_trace)],
+        "timing_ms": {"vision_ms": vision_ms, "match_ms": match_ms, "total_ms": total_ms},
     }
 
 

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 import re
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.campus_data import zone_distance
 from app.config import get_settings
 from app.models import AgentTrace, Item, Match
-from app.services.ai_client import DualModeAIClient
+from app.services.ai_client import DualModeAIClient, _as_dict
 
 _COLOR_EQUIVALENCE_GROUPS: tuple[frozenset[str], ...] = (
     frozenset({"gray", "grey", "silver", "charcoal"}),
@@ -200,18 +201,65 @@ class DetectiveMatcherAgent:
         created_count = 0
         updated_count = 0
 
+        # Pre-filter candidates using deterministic spatial-temporal & visual scoring first.
+        plausible: list[dict[str, Any]] = []
         for candidate in candidates:
             lost_item = item if item.item_type == "lost" else candidate
             found_item = candidate if item.item_type == "lost" else item
-
             st_score, st_signals = _compute_spatial_temporal_score(lost_item, found_item)
             vis_score, vis_signals = _compute_visual_score(lost_item, found_item)
-            sem_output = await self.ai_client.score_semantic_match(
-                lost_item=lost_item,
-                found_item=found_item,
+            pre_score = 0.35 * st_score + 0.35 * vis_score
+            if pre_score + 30.0 < self.threshold:
+                continue
+            plausible.append(
+                {
+                    "candidate": candidate,
+                    "lost_item": lost_item,
+                    "found_item": found_item,
+                    "st_score": st_score,
+                    "st_signals": st_signals,
+                    "vis_score": vis_score,
+                    "vis_signals": vis_signals,
+                    "pre_score": pre_score,
+                }
             )
-            sem_score = round(float(sem_output.semantic_score), 2)
 
+        plausible.sort(key=lambda entry: entry["pre_score"], reverse=True)
+
+        # Bound live Gemini semantic scoring to top 3 plausible candidates in parallel.
+        top_gemini_limit = 3 if self.ai_client.is_live_gemini else len(plausible)
+        top_entries = plausible[:top_gemini_limit]
+        sem_outputs = (
+            await asyncio.gather(
+                *[
+                    self.ai_client.score_semantic_match(
+                        lost_item=entry["lost_item"],
+                        found_item=entry["found_item"],
+                    )
+                    for entry in top_entries
+                ]
+            )
+            if top_entries
+            else []
+        )
+        for idx, entry in enumerate(plausible):
+            if idx < len(sem_outputs):
+                sem_output = sem_outputs[idx]
+            else:
+                sem_output = self.ai_client._deterministic_score_semantic_match(
+                    lost=_as_dict(entry["lost_item"]),
+                    found=_as_dict(entry["found_item"]),
+                )
+
+            candidate = entry["candidate"]
+            lost_item = entry["lost_item"]
+            found_item = entry["found_item"]
+            st_score = entry["st_score"]
+            st_signals = entry["st_signals"]
+            vis_score = entry["vis_score"]
+            vis_signals = entry["vis_signals"]
+
+            sem_score = round(float(sem_output.semantic_score), 2)
             overall_score = round(0.35 * st_score + 0.35 * vis_score + 0.30 * sem_score, 2)
             if overall_score < self.threshold:
                 continue

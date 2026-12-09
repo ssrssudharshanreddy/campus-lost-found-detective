@@ -242,6 +242,11 @@ export interface ItemCreateResponse {
   item: ItemResponse;
   matches: MatchResponse[];
   traces: AgentTraceResponse[];
+  timing_ms?: {
+    vision_ms: number;
+    match_ms: number;
+    total_ms: number;
+  };
 }
 
 export interface ItemDetailResponse {

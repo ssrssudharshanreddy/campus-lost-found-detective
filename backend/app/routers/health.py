@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -17,11 +19,13 @@ from app.seed import seed_demo_data
 from app.services.ai_client import DualModeAIClient
 
 router = APIRouter(tags=["health-and-campus"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/health", response_model=HealthResponse)
 async def get_health(db: AsyncSession = Depends(get_db)) -> HealthResponse:
     """Return service health, active AI execution mode, and database connectivity."""
+    t0 = time.perf_counter()
     settings = get_settings()
     ai_client = DualModeAIClient(settings)
 
@@ -30,6 +34,9 @@ async def get_health(db: AsyncSession = Depends(get_db)) -> HealthResponse:
         await db.scalar(select(func.count(Item.id)))
     except Exception:
         db_ok = False
+
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    logger.info("GET /api/health completed in %sms (db_ok=%s)", elapsed_ms, db_ok)
 
     return HealthResponse(
         status="ok" if db_ok else "degraded",

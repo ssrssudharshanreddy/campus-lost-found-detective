@@ -201,3 +201,56 @@ async def test_demo_seed_endpoint_smoke(async_client: AsyncClient) -> None:
     repeat_resp = await async_client.post("/api/demo/seed")
     assert repeat_resp.status_code == 200
     assert repeat_resp.json()["skipped"] is True
+
+
+async def test_no_store_headers_and_gemini_timeout_fallback(
+    async_client: AsyncClient,
+    monkeypatch,
+) -> None:
+    """Verify Cache-Control: no-store headers and graceful fallback on Gemini timeout."""
+    import asyncio
+    from app.config import Settings
+    from app.services.ai_client import DualModeAIClient
+
+    health_resp = await async_client.get("/api/health")
+    assert health_resp.status_code == 200
+    assert "no-store" in health_resp.headers.get("cache-control", "")
+
+    items_resp = await async_client.get("/api/items")
+    assert items_resp.status_code == 200
+    assert "no-store" in items_resp.headers.get("cache-control", "")
+
+    # Simulate live Gemini SDK call timing out inside _generate_structured_gemini -> must fall back cleanly
+    import types as py_types
+
+    fake_live_settings = Settings(gemini_api_key="test-fake-key-timeout", gemini_model="gemini-4-hydrogen")
+    client = DualModeAIClient(fake_live_settings)
+
+    class _SlowAsyncModels:
+        async def generate_content(self, **_kwargs):
+            await asyncio.sleep(0.2)
+            return None
+
+    class _SlowClient:
+        def __init__(self, **_kwargs):
+            self.aio = py_types.SimpleNamespace(models=_SlowAsyncModels())
+
+    import google.genai as google_genai
+
+    monkeypatch.setattr(google_genai, "Client", _SlowClient)
+
+    orig_wait_for = asyncio.wait_for
+
+    async def _fast_timeout(coro, timeout=None):
+        return await orig_wait_for(coro, timeout=0.05)
+
+    monkeypatch.setattr(asyncio, "wait_for", _fast_timeout)
+
+    profile = await client.profile_item(
+        title="Black Sony Headphones",
+        description="Lost black Sony headphones at SciLib 2nd floor. Email user@campus.edu",
+        location_detail="SciLib 2nd floor",
+    )
+    assert profile.normalized_campus_zone == "science_library"
+    assert profile.pii_redacted is True
+    assert "user@campus.edu" not in profile.redacted_description

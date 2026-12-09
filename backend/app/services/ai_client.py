@@ -519,7 +519,7 @@ class DualModeAIClient:
         schema: Type[T],
         image_bytes: Optional[bytes] = None,
     ) -> Optional[T]:
-        """Call google-genai with structured JSON output schema; returns None on failure."""
+        """Call google-genai with bounded 12s HTTP / 14s async timeout; returns None on failure."""
         if not self.is_live_gemini:
             return None
 
@@ -542,16 +542,7 @@ class DualModeAIClient:
             except Exception as exc:
                 logger.warning("Skipping invalid image in Gemini payload: %s", exc)
 
-        def _invoke() -> Optional[T]:
-            client = genai.Client(api_key=self.settings.gemini_api_key.strip())
-            response = client.models.generate_content(
-                model=self.settings.gemini_model,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=schema,
-                ),
-            )
+        def _parse_response(response: Any) -> Optional[T]:
             if getattr(response, "parsed", None) is not None:
                 parsed = response.parsed
                 if isinstance(parsed, schema):
@@ -562,8 +553,40 @@ class DualModeAIClient:
                 return schema.model_validate(json.loads(raw_text))
             return None
 
+        async def _invoke_async() -> Optional[T]:
+            http_opts = types.HttpOptions(timeout=12_000)
+            client = genai.Client(
+                api_key=self.settings.gemini_api_key.strip(),
+                http_options=http_opts,
+            )
+            gen_config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=schema,
+            )
+            aio_models = getattr(getattr(client, "aio", None), "models", None)
+            if aio_models is not None and hasattr(aio_models, "generate_content"):
+                response = await aio_models.generate_content(
+                    model=self.settings.gemini_model,
+                    contents=contents,
+                    config=gen_config,
+                )
+            else:
+                response = await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=self.settings.gemini_model,
+                    contents=contents,
+                    config=gen_config,
+                )
+            return _parse_response(response)
+
         try:
-            return await asyncio.to_thread(_invoke)
+            return await asyncio.wait_for(_invoke_async(), timeout=14.0)
+        except asyncio.TimeoutError:
+            logger.warning(
+                "Gemini API call timed out after 14s (model=%s), using deterministic fallback.",
+                self.settings.gemini_model,
+            )
+            return None
         except Exception as exc:
             logger.warning("Gemini API call failed, using deterministic fallback: %s", exc)
             return None

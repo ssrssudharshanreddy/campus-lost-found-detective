@@ -1,7 +1,10 @@
-"""Async SQLAlchemy 2.0 database engine, session factory, and initialization."""
+"""Async SQLAlchemy 2.0 database engine, session factory, and serverless-safe initialization."""
 
+import asyncio
 from collections.abc import AsyncGenerator
+import logging
 from pathlib import Path
+import time
 
 from sqlalchemy import event
 from sqlalchemy.engine import make_url
@@ -12,8 +15,11 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
-from app.config import get_settings
+from app.config import get_settings, is_vercel_runtime
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -38,15 +44,20 @@ def _build_engine(database_url: str | None = None) -> AsyncEngine:
     _ensure_sqlite_parent(url)
 
     connect_args: dict[str, object] = {}
+    engine_kwargs: dict[str, object] = {
+        "echo": False,
+        "future": True,
+    }
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
+        # Close SQLite/aiosqlite connections after every request to avoid serverless thread hangs.
+        engine_kwargs["poolclass"] = NullPool
+    elif is_vercel_runtime():
+        engine_kwargs["poolclass"] = NullPool
 
-    async_engine = create_async_engine(
-        url,
-        echo=False,
-        future=True,
-        connect_args=connect_args,
-    )
+    engine_kwargs["connect_args"] = connect_args
+
+    async_engine = create_async_engine(url, **engine_kwargs)
 
     if url.startswith("sqlite"):
         @event.listens_for(async_engine.sync_engine, "connect")
@@ -67,9 +78,37 @@ AsyncSessionLocal = async_sessionmaker(
     autoflush=False,
 )
 
+_init_lock = asyncio.Lock()
+_initialized = False
+
+
+async def ensure_app_initialized() -> None:
+    """Idempotently initialize upload storage, SQLite tables, and deterministic demo seed."""
+    global _initialized
+    if _initialized:
+        return
+    async with _init_lock:
+        if _initialized:
+            return
+        t0 = time.perf_counter()
+        from app.routers import resolve_upload_dir
+        from app.seed import seed_demo_data
+
+        settings = get_settings()
+        resolve_upload_dir(settings)
+        await init_db()
+        if settings.auto_seed:
+            async with AsyncSessionLocal() as db:
+                await seed_demo_data(db)
+        _initialized = True
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        logger.info("ensure_app_initialized completed in %sms (vercel=%s)", elapsed_ms, is_vercel_runtime())
+
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency yielding an async database session."""
+    """FastAPI dependency yielding an async database session with lazy serverless init."""
+    if not _initialized:
+        await ensure_app_initialized()
     async with AsyncSessionLocal() as session:
         try:
             yield session

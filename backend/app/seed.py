@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import logging
+import time
 from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import DetectiveMatcherAgent, VisionProfilerAgent
+from app.config import get_settings
 from app.models import AgentTrace, Item, Match, Recovery, Verification, utcnow
 from app.services.ai_client import DualModeAIClient
+
+logger = logging.getLogger(__name__)
 
 
 def _build_demo_items() -> list[dict[str, Any]]:
@@ -209,7 +214,10 @@ async def seed_demo_data(db: AsyncSession, force: bool = False) -> dict[str, Any
         await db.execute(delete(Item))
         await db.flush()
 
-    ai_client = DualModeAIClient()
+    started = time.perf_counter()
+    # Always force deterministic local mode during seeding so cold starts never make external Gemini calls.
+    seed_settings = get_settings().model_copy(update={"gemini_api_key": ""})
+    ai_client = DualModeAIClient(seed_settings)
     profiler = VisionProfilerAgent(ai_client)
     matcher = DetectiveMatcherAgent(ai_client)
 
@@ -236,10 +244,18 @@ async def seed_demo_data(db: AsyncSession, force: bool = False) -> dict[str, Any
             match_ids.add(match.id)
 
     await db.commit()
+    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    logger.info(
+        "seed_demo_data completed in %sms (items=%s, matches=%s)",
+        elapsed_ms,
+        len(created_items),
+        len(match_ids),
+    )
     return {
         "seeded": True,
         "skipped": False,
         "items_created": len(created_items),
         "matches_created": len(match_ids),
         "execution_mode": ai_client.execution_mode,
+        "elapsed_ms": elapsed_ms,
     }

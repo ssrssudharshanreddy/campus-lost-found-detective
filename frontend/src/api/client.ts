@@ -67,7 +67,10 @@ function formatErrorDetail(payload: unknown, fallback: string): string {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, init);
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    cache: 'no-store',
+  });
 
   if (!response.ok) {
     let detail = `Request failed (${response.status} ${response.statusText || 'Error'})`;
